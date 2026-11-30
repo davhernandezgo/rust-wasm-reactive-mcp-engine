@@ -1,0 +1,53 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  rust-core:
+    name: Rust Core Tests & WASM Target Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust Toolchain with wasm32 Target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Run Rust Unit Tests
+        run: cargo test --manifest-path crates/mcp-wasm-core/Cargo.toml
+
+      - name: Verify wasm32-unknown-unknown wasm-bindgen Compilation
+        run: cargo check --manifest-path crates/mcp-wasm-core/Cargo.toml --target wasm32-unknown-unknown --features wasm
+
+  frontend-and-integration:
+    name: SolidJS Typecheck, Vitest & Vite Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Run Strict TypeScript Check
+        run: npm run typecheck
+
+      - name: Run Vitest Unit & Integration Suite
+        run: npm test
+
+      - name: Run Production Vite Build
+        run: npm run build

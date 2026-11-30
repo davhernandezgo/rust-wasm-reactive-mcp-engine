@@ -1,0 +1,42 @@
+{
+  "name": "rust-wasm-reactive-mcp-engine",
+  "version": "1.0.0",
+  "description": "In-Browser Model Context Protocol (MCP) Client & Sandboxed Tool Runtime compiled from Rust to WebAssembly with SolidJS fine-grained reactivity and Clean Architecture",
+  "private": false,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "rust:test": "cargo test --manifest-path crates/mcp-wasm-core/Cargo.toml",
+    "wasm:build": "wasm-pack build crates/mcp-wasm-core --target web --out-dir ../../public/wasm --features wasm"
+  },
+  "keywords": [
+    "rust",
+    "webassembly",
+    "wasm-bindgen",
+    "mcp",
+    "model-context-protocol",
+    "solidjs",
+    "solidstart",
+    "ai-agents",
+    "json-rpc",
+    "clean-architecture",
+    "typescript"
+  ],
+  "author": "David E. Hernandez G <sordost2001@gmail.com> (https://github.com/davhernandezgo)",
+  "license": "MIT",
+  "dependencies": {
+    "solid-js": "^1.9.20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.2.0",
+    "vite-plugin-solid": "^2.11.17",
+    "vitest": "^3.0.9"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+target/
+pkg/
+*.wasm
+.env
+.DS_Store
+coverage/
+.vitest/
