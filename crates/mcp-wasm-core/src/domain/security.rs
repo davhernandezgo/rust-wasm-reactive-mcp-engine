@@ -56,17 +56,25 @@ impl CapabilityPolicy {
     }
 }
 
-/// Sanitizes MCP resource URIs against path traversal, null bytes, and SSRF schemes.
+/// Sanitizes MCP resource URIs against path traversal, encoded bypasses, control bytes, and SSRF schemes.
 pub fn sanitize_resource_uri(uri: &str) -> Result<String, String> {
     let trimmed = uri.trim();
     if trimmed.is_empty() || trimmed.len() > MAX_URI_LENGTH {
         return Err("Resource URI must be between 1 and 256 characters".to_string());
     }
-    if trimmed.contains('\0') || trimmed.contains("..") || trimmed.contains('\\') {
+    if trimmed.chars().any(char::is_control) || trimmed.contains("..") || trimmed.contains('\\') {
         return Err("Path traversal or illegal control character detected in URI".to_string());
     }
 
     let lower = trimmed.to_ascii_lowercase();
+    for encoded_bypass in ["%2e", "%2f", "%5c", "%00"] {
+        if lower.contains(encoded_bypass) {
+            return Err(format!(
+                "Encoded traversal or null-byte sequence '{encoded_bypass}' is forbidden in URI"
+            ));
+        }
+    }
+
     let blocked_prefixes = [
         "file://",
         "javascript:",
@@ -78,12 +86,22 @@ pub fn sanitize_resource_uri(uri: &str) -> Result<String, String> {
     ];
     for prefix in blocked_prefixes {
         if lower.starts_with(prefix) {
-            return Err(format!("Blocked unsafe URI scheme or host prefix: {prefix}"));
+            return Err(format!(
+                "Blocked unsafe URI scheme or host prefix: {prefix}"
+            ));
         }
     }
 
-    if !(lower.starts_with("mcp://") || lower.starts_with("memory://")) {
+    let rest = if let Some(after) = lower.strip_prefix("mcp://") {
+        after
+    } else if let Some(after) = lower.strip_prefix("memory://") {
+        after
+    } else {
         return Err("Only 'mcp://' and 'memory://' sandboxed schemes are permitted".to_string());
+    };
+
+    if rest.is_empty() || rest.starts_with('/') {
+        return Err("Resource URI must include a non-empty authority segment".to_string());
     }
 
     Ok(trimmed.to_string())

@@ -37,26 +37,44 @@ export function assertPayloadWithinBudget(serializedJson: string): void {
 }
 
 /**
- * Sanitizes MCP resource URIs against path traversal, null bytes, and SSRF targets.
+ * Sanitizes MCP resource URIs against path traversal, encoded bypasses, control chars, and SSRF targets.
  */
 export function sanitizeMcpResourceUri(rawUri: string): string {
   const trimmed = rawUri.trim();
   if (trimmed.length === 0 || trimmed.length > MAX_URI_LENGTH) {
     throw new McpDomainError(-32005, 'Resource URI must be between 1 and 256 characters');
   }
-  if (trimmed.includes('\0') || trimmed.includes('..') || trimmed.includes('\\')) {
+  if (/[\u0000-\u001f\u007f]/.test(trimmed) || trimmed.includes('..') || trimmed.includes('\\')) {
     throw new McpDomainError(-32005, 'Path traversal or illegal escape detected in resource URI');
   }
 
   const lower = trimmed.toLowerCase();
+  for (const encoded of ['%2e', '%2f', '%5c', '%00']) {
+    if (lower.includes(encoded)) {
+      throw new McpDomainError(
+        -32005,
+        `Encoded traversal or null-byte sequence '${encoded}' is forbidden in resource URI`
+      );
+    }
+  }
+
   for (const prefix of BLOCKED_URI_PREFIXES) {
     if (lower.startsWith(prefix)) {
       throw new McpDomainError(-32005, `Blocked unsafe URI prefix: ${prefix}`);
     }
   }
 
-  if (!lower.startsWith('mcp://') && !lower.startsWith('memory://')) {
+  let rest: string;
+  if (lower.startsWith('mcp://')) {
+    rest = lower.slice('mcp://'.length);
+  } else if (lower.startsWith('memory://')) {
+    rest = lower.slice('memory://'.length);
+  } else {
     throw new McpDomainError(-32005, "Only 'mcp://' and 'memory://' sandbox schemes are permitted");
+  }
+
+  if (rest.length === 0 || rest.startsWith('/')) {
+    throw new McpDomainError(-32005, 'Resource URI must include a non-empty authority segment');
   }
 
   return trimmed;
