@@ -15,14 +15,8 @@ pub struct ToolSandbox {
 impl ToolSandbox {
     pub fn new() -> Self {
         let mut kv_store = BTreeMap::new();
-        kv_store.insert(
-            "runtime.engine".to_string(),
-            "rust-wasm-mcp-v1".to_string(),
-        );
-        kv_store.insert(
-            "protocol.spec".to_string(),
-            "MCP-2025-03-26".to_string(),
-        );
+        kv_store.insert("runtime.engine".to_string(), "rust-wasm-mcp-v1".to_string());
+        kv_store.insert("protocol.spec".to_string(), "MCP-2025-03-26".to_string());
         Self { kv_store }
     }
 
@@ -136,7 +130,9 @@ impl ToolSandbox {
                     return Err("Sandbox KV capacity ceiling (128 keys) reached".to_string());
                 }
                 self.kv_store.insert(key.to_string(), val.to_string());
-                Ok(Self::ok_json(json!({ "status": "stored", "key": key, "size": self.kv_store.len() })))
+                Ok(Self::ok_json(
+                    json!({ "status": "stored", "key": key, "size": self.kv_store.len() }),
+                ))
             }
             "get" => {
                 let key = args
@@ -144,7 +140,9 @@ impl ToolSandbox {
                     .and_then(Value::as_str)
                     .ok_or_else(|| "Missing 'key' for action=get".to_string())?;
                 let value = self.kv_store.get(key).cloned();
-                Ok(Self::ok_json(json!({ "key": key, "found": value.is_some(), "value": value })))
+                Ok(Self::ok_json(
+                    json!({ "key": key, "found": value.is_some(), "value": value }),
+                ))
             }
             "delete" => {
                 let key = args
@@ -273,13 +271,44 @@ fn validate_against_schema(
                     ));
                 }
             }
+            if schema.get("additionalProperties").and_then(Value::as_bool) == Some(false) {
+                for key in obj.keys() {
+                    if !props.contains_key(key) {
+                        errors.push(format!("{path}.{key}: additional property not allowed"));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(arr) = payload.as_array() {
+        if let Some(item_schema) = schema.get("items").and_then(Value::as_object) {
+            for (idx, item) in arr.iter().enumerate() {
+                errors.extend(validate_against_schema(
+                    item_schema,
+                    item,
+                    &format!("{path}[{idx}]"),
+                ));
+            }
+        }
+    }
+
+    if let Some(allowed) = schema.get("enum").and_then(Value::as_array) {
+        if !allowed.iter().any(|candidate| candidate == payload) {
+            errors.push(format!("{path}: value not in allowed enum set"));
         }
     }
 
     if let Some(s) = payload.as_str() {
+        let char_len = s.chars().count() as u64;
         if let Some(min_len) = schema.get("minLength").and_then(Value::as_u64) {
-            if (s.chars().count() as u64) < min_len {
+            if char_len < min_len {
                 errors.push(format!("{path}: string shorter than minLength={min_len}"));
+            }
+        }
+        if let Some(max_len) = schema.get("maxLength").and_then(Value::as_u64) {
+            if char_len > max_len {
+                errors.push(format!("{path}: string longer than maxLength={max_len}"));
             }
         }
     }
@@ -352,6 +381,23 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             }
             if dots > 1 {
                 return Err("Malformed numeric literal".to_string());
+            }
+            // Optional scientific notation exponent (e.g., 1e-3, 2.5E+4)
+            if i < chars.len() && (chars[i] == 'e' || chars[i] == 'E') {
+                let exp_pos = i;
+                let mut j = i + 1;
+                if j < chars.len() && (chars[j] == '+' || chars[j] == '-') {
+                    j += 1;
+                }
+                let digit_start = j;
+                while j < chars.len() && chars[j].is_ascii_digit() {
+                    j += 1;
+                }
+                if j > digit_start {
+                    i = j;
+                } else {
+                    i = exp_pos;
+                }
             }
             let num_str: String = chars[start..i].iter().collect();
             let parsed = num_str
@@ -522,8 +568,12 @@ impl ExprParser {
                     ("sqrt", [_]) => Err("sqrt domain error: negative input".to_string()),
                     ("abs", [x]) => Ok(x.abs()),
                     ("round", [x]) => Ok(x.round()),
+                    ("floor", [x]) => Ok(x.floor()),
+                    ("ceil", [x]) => Ok(x.ceil()),
                     ("min", [a, b]) => Ok(a.min(*b)),
                     ("max", [a, b]) => Ok(a.max(*b)),
+                    ("clamp", [x, lo, hi]) if lo <= hi => Ok(x.clamp(*lo, *hi)),
+                    ("clamp", [_, _, _]) => Err("clamp domain error: min exceeds max".to_string()),
                     _ => Err(format!(
                         "Unsupported function '{name}' or wrong arity ({})",
                         args.len()

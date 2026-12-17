@@ -5,10 +5,18 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   rust-core:
-    name: Rust Core Tests & WASM Target Check
+    name: Rust Core (fmt, clippy, tests & wasm32 check)
     runs-on: ubuntu-latest
 
     steps:
@@ -19,6 +27,18 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+
+      - name: Cache Cargo Dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/mcp-wasm-core
+
+      - name: Check Rust Formatting (rustfmt)
+        run: cargo fmt --manifest-path crates/mcp-wasm-core/Cargo.toml --check
+
+      - name: Run Clippy Lints
+        run: cargo clippy --manifest-path crates/mcp-wasm-core/Cargo.toml --all-targets -- -D warnings
 
       - name: Run Rust Unit Tests
         run: cargo test --manifest-path crates/mcp-wasm-core/Cargo.toml
@@ -39,9 +59,10 @@ jobs:
         with:
           node-version: 20
           cache: 'npm'
+          cache-dependency-path: package-lock.json
 
       - name: Install Dependencies
-        run: npm install
+        run: npm ci
 
       - name: Run Strict TypeScript Check
         run: npm run typecheck

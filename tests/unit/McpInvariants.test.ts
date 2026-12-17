@@ -18,10 +18,15 @@ describe('McpInvariants', () => {
     );
   });
 
-  it('rejects path traversal, null bytes, file://, and SSRF loopback URIs', () => {
+  it('rejects path traversal, encoded bypasses, missing authority, file://, and SSRF URIs', () => {
     expect(() => sanitizeMcpResourceUri('mcp://workspace/../../etc/passwd')).toThrow(
       McpDomainError
     );
+    expect(() => sanitizeMcpResourceUri('mcp://workspace/%2e%2e/etc/passwd')).toThrow(
+      McpDomainError
+    );
+    expect(() => sanitizeMcpResourceUri('mcp:///missing-authority')).toThrow(McpDomainError);
+    expect(() => sanitizeMcpResourceUri('mcp://workspace/bad\nuri')).toThrow(McpDomainError);
     expect(() => sanitizeMcpResourceUri('file:///etc/shadow')).toThrow(McpDomainError);
     expect(() => sanitizeMcpResourceUri('http://169.254.169.254/latest/meta-data')).toThrow(
       McpDomainError

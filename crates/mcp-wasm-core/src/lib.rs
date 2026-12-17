@@ -130,6 +130,8 @@ mod tests {
         assert!(sanitize_resource_uri("mcp://workspace/kv-snapshot").is_ok());
         assert!(sanitize_resource_uri("memory://telemetry/capabilities").is_ok());
         assert!(sanitize_resource_uri("mcp://workspace/../../etc/passwd").is_err());
+        assert!(sanitize_resource_uri("mcp://workspace/%2e%2e/etc/passwd").is_err());
+        assert!(sanitize_resource_uri("mcp:///missing-authority").is_err());
         assert!(sanitize_resource_uri("file:///etc/shadow").is_err());
         assert!(sanitize_resource_uri("http://169.254.169.254/latest").is_err());
     }
@@ -137,6 +139,12 @@ mod tests {
     #[test]
     fn ast_math_prevents_division_by_zero_and_calculates_entropy() {
         assert_eq!(eval_math_expression("max(10, 2^4) - 6").unwrap(), 10.0);
+        assert_eq!(
+            eval_math_expression("clamp(floor(3.9) + ceil(1.1), 0, 5) * 1e2").unwrap(),
+            500.0
+        );
+        assert!((eval_math_expression("2.5e-2 + 0.075").unwrap() - 0.1).abs() < 1e-12);
+        assert!(eval_math_expression("clamp(1, 10, 5)").is_err());
         assert!(eval_math_expression("42 / (5 - 5)").is_err());
         assert!(shannon_entropy("aaaa") == 0.0);
         assert!(shannon_entropy("aB9$xQ2!mZ") > 3.0);
@@ -152,5 +160,41 @@ mod tests {
         assert_eq!(frames[0].method, "initialize");
         assert_eq!(frames[1].method, "ping");
         assert!(engine.drain_telemetry().is_empty());
+    }
+
+    #[test]
+    fn executes_json_rpc_batch_and_enforces_schema_extensions() {
+        let mut engine = McpEngine::default();
+        let batch_raw = engine.dispatch_str(
+            r#"[
+                {"jsonrpc":"2.0","id":1,"method":"initialize"},
+                {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"json_schema_validate","arguments":{"schema":{"type":"object","additionalProperties":false,"required":["mode","tags"],"properties":{"mode":{"type":"string","enum":["fast","safe"],"maxLength":4},"tags":{"type":"array","items":{"type":"string","minLength":2}}}},"payload":{"mode":"fast","tags":["ok","x"],"extra":1}}}}
+            ]"#,
+            200,
+        );
+        let responses: Vec<JsonRpcResponse> =
+            serde_json::from_str(&batch_raw).expect("batch array");
+        assert_eq!(responses.len(), 2);
+        let text = responses[1]
+            .result
+            .as_ref()
+            .unwrap()
+            .get("content")
+            .unwrap()
+            .get(0)
+            .unwrap()
+            .get("text")
+            .unwrap()
+            .as_str()
+            .unwrap();
+        let validation: serde_json::Value = serde_json::from_str(text).unwrap();
+        assert_eq!(validation["valid"], false);
+        let violations = validation["violations"].as_array().unwrap();
+        assert_eq!(violations.len(), 2);
+
+        // Empty batch violates JSON-RPC 2.0
+        let empty_raw = engine.dispatch_str("[]", 210);
+        let empty_resp: JsonRpcResponse = serde_json::from_str(&empty_raw).unwrap();
+        assert_eq!(empty_resp.error.unwrap().code, -32600);
     }
 }

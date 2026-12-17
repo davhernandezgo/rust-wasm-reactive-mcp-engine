@@ -75,4 +75,50 @@ describe('DeterministicMcpAdapter', () => {
     expect(frames.length).toBe(3);
     expect(adapter.drainTelemetry().length).toBe(0);
   });
+
+  it('supports scientific notation, floor/ceil/clamp, batch dispatch, and strict JSON Schema checks', () => {
+    expect(evaluateSafeMathAst('clamp(floor(3.9) + ceil(1.1), 0, 5) * 1e2')).toBe(500);
+    expect(evaluateSafeMathAst('2.5e-2 + 0.075')).toBeCloseTo(0.1, 12);
+    expect(() => evaluateSafeMathAst('clamp(1, 10, 5)')).toThrow(/min exceeds max/);
+
+    const adapter = new DeterministicMcpAdapter();
+    const batch = adapter.dispatchBatch(
+      [
+        { jsonrpc: '2.0', id: 1, method: 'initialize' },
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: {
+            name: 'json_schema_validate',
+            arguments: {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['mode', 'tags'],
+                properties: {
+                  mode: { type: 'string', enum: ['fast', 'safe'], maxLength: 4 },
+                  tags: { type: 'array', items: { type: 'string', minLength: 2 } },
+                },
+              },
+              payload: { mode: 'fast', tags: ['ok', 'x'], extra: 1 },
+            },
+          },
+        },
+      ],
+      200
+    );
+
+    expect(batch.length).toBe(2);
+    const result = batch[1]?.result as { content: Array<{ text: string }> };
+    const parsed = JSON.parse(result.content[0]?.text ?? '{}') as {
+      valid: boolean;
+      violations: string[];
+    };
+    expect(parsed.valid).toBe(false);
+    expect(parsed.violations.length).toBe(2);
+
+    const emptyBatch = adapter.dispatchBatch([], 210);
+    expect(emptyBatch[0]?.error?.code).toBe(-32600);
+  });
 });

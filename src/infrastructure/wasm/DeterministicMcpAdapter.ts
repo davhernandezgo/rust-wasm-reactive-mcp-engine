@@ -16,6 +16,7 @@ import {
 
 const MCP_PROTOCOL_VERSION = '2025-03-26';
 const DEFAULT_RING_CAPACITY = 256;
+const MAX_BATCH_REQUESTS = 16;
 
 const TOOL_DESCRIPTORS: readonly McpToolDescriptor[] = [
   {
@@ -187,6 +188,52 @@ export class DeterministicMcpAdapter implements IMcpEnginePort {
     const elapsedUs = Math.max(15, Math.round(performance.now() * 1000) - startUs);
     this.pushTelemetry(nowMs, request.method, elapsedUs, response.error === undefined, payloadBytes);
     return response;
+  }
+
+  /**
+   * Executes a bounded JSON-RPC 2.0 batch array sequentially inside the deterministic sandbox.
+   */
+  public dispatchBatch(
+    requests: readonly JsonRpcRequest[],
+    nowMs: number = Date.now()
+  ): JsonRpcResponse[] {
+    const serialized = JSON.stringify(requests);
+    const payloadBytes = new TextEncoder().encode(serialized).byteLength;
+
+    try {
+      assertPayloadWithinBudget(serialized);
+    } catch (err) {
+      const domainErr = err as McpDomainError;
+      this.pushTelemetry(nowMs, 'payload_guard', 12, false, payloadBytes);
+      return [{ jsonrpc: '2.0', id: null, error: { code: domainErr.code, message: domainErr.message } }];
+    }
+
+    if (requests.length === 0) {
+      this.pushTelemetry(nowMs, 'invalid_request', 10, false, payloadBytes);
+      return [
+        {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32600, message: 'JSON-RPC batch request cannot be empty' },
+        },
+      ];
+    }
+
+    if (requests.length > MAX_BATCH_REQUESTS) {
+      this.pushTelemetry(nowMs, 'batch_guard', 12, false, payloadBytes);
+      return [
+        {
+          jsonrpc: '2.0',
+          id: null,
+          error: {
+            code: -32005,
+            message: `Batch size ${requests.length} exceeds sandbox ceiling of ${MAX_BATCH_REQUESTS} requests`,
+          },
+        },
+      ];
+    }
+
+    return requests.map((req) => this.dispatch(req, nowMs));
   }
 
   private routeMethod<TResult>(request: JsonRpcRequest): JsonRpcResponse<TResult> {
@@ -587,12 +634,43 @@ function validateSchemaObject(
           );
         }
       }
+      if (schema['additionalProperties'] === false) {
+        const propKeys = new Set(Object.keys(properties));
+        for (const key of Object.keys(record)) {
+          if (!propKeys.has(key)) {
+            errors.push(`${path}.${key}: additional property not allowed`);
+          }
+        }
+      }
     }
   }
 
-  if (typeof payload === 'string' && typeof schema['minLength'] === 'number') {
-    if (payload.length < schema['minLength']) {
+  if (Array.isArray(payload)) {
+    const itemSchema = schema['items'];
+    if (typeof itemSchema === 'object' && itemSchema !== null && !Array.isArray(itemSchema)) {
+      payload.forEach((item, idx) => {
+        errors.push(
+          ...validateSchemaObject(itemSchema as Record<string, unknown>, item, `${path}[${idx}]`)
+        );
+      });
+    }
+  }
+
+  const allowedEnum = schema['enum'];
+  if (Array.isArray(allowedEnum)) {
+    const payloadJson = JSON.stringify(payload);
+    if (!allowedEnum.some((candidate) => JSON.stringify(candidate) === payloadJson)) {
+      errors.push(`${path}: value not in allowed enum set`);
+    }
+  }
+
+  if (typeof payload === 'string') {
+    const charLen = [...payload].length;
+    if (typeof schema['minLength'] === 'number' && charLen < schema['minLength']) {
       errors.push(`${path}: string shorter than minLength=${schema['minLength']}`);
+    }
+    if (typeof schema['maxLength'] === 'number' && charLen > schema['maxLength']) {
+      errors.push(`${path}: string longer than maxLength=${schema['maxLength']}`);
     }
   }
 
@@ -735,11 +813,27 @@ export function evaluateSafeMathAst(input: string): number {
       if (tok.value === 'round' && args.length === 1 && args[0] !== undefined) {
         return Math.round(args[0]);
       }
+      if (tok.value === 'floor' && args.length === 1 && args[0] !== undefined) {
+        return Math.floor(args[0]);
+      }
+      if (tok.value === 'ceil' && args.length === 1 && args[0] !== undefined) {
+        return Math.ceil(args[0]);
+      }
       if (tok.value === 'min' && args.length === 2 && args[0] !== undefined && args[1] !== undefined) {
         return Math.min(args[0], args[1]);
       }
       if (tok.value === 'max' && args.length === 2 && args[0] !== undefined && args[1] !== undefined) {
         return Math.max(args[0], args[1]);
+      }
+      if (
+        tok.value === 'clamp' &&
+        args.length === 3 &&
+        args[0] !== undefined &&
+        args[1] !== undefined &&
+        args[2] !== undefined
+      ) {
+        if (args[1] > args[2]) throw new Error('clamp domain error: min exceeds max');
+        return Math.min(args[2], Math.max(args[1], args[0]));
       }
       throw new Error(`Unsupported function '${tok.value}' or wrong arity`);
     }
@@ -772,6 +866,19 @@ function tokenizeMath(input: string): ExprToken[] {
         i += 1;
       }
       if (dots > 1) throw new Error('Malformed numeric literal');
+      const expChar = input[i];
+      if (expChar === 'e' || expChar === 'E') {
+        const expPos = i;
+        let j = i + 1;
+        if (input[j] === '+' || input[j] === '-') j += 1;
+        const digitStart = j;
+        while (j < input.length) {
+          const digit = input[j];
+          if (digit === undefined || digit < '0' || digit > '9') break;
+          j += 1;
+        }
+        i = j > digitStart ? j : expPos;
+      }
       const parsed = Number(input.slice(start, i));
       if (Number.isNaN(parsed)) throw new Error('Invalid number');
       out.push({ kind: 'num', value: parsed });
