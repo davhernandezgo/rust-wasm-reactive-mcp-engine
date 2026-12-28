@@ -40,4 +40,20 @@ describe('Autonomous Agent MCP Integration Flow', () => {
       dispose();
     });
   });
+
+  it('extracts and evaluates floor/ceil/clamp with scientific notation inside natural language goals', async () => {
+    await createRoot(async (dispose) => {
+      const store = createMcpReactiveStore(new DeterministicMcpAdapter());
+      await store.bootstrapSession(500);
+
+      const run = store.runAutonomousGoal(
+        'Evaluate clamp(floor(3.9) + ceil(1.1), 0, 5) * 1e2 and record audit trace',
+        2_000
+      );
+
+      expect(run.completed).toBe(true);
+      expect(run.summary).toContain('500');
+      dispose();
+    });
+  });
 });

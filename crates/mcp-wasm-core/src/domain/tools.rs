@@ -203,6 +203,11 @@ impl ToolSandbox {
             "exfiltrate",
             "rm -rf",
             "<script",
+            "-----begin ",
+            "ghp_",
+            "akia",
+            "sk-proj-",
+            "bearer ",
         ];
         let flagged: Vec<&str> = injection_markers
             .into_iter()
@@ -239,13 +244,18 @@ pub fn canonicalize_for_scan(input: &str) -> String {
         ) {
             continue;
         }
-        if ch.is_whitespace() {
+        let folded = match ch {
+            '\u{FF01}'..='\u{FF5E}' => char::from_u32((ch as u32) - 0xFEE0).unwrap_or(ch),
+            '\u{3000}' => ' ',
+            other => other,
+        };
+        if folded.is_whitespace() {
             if !prev_space {
                 out.push(' ');
                 prev_space = true;
             }
         } else {
-            for lc in ch.to_lowercase() {
+            for lc in folded.to_lowercase() {
                 out.push(lc);
             }
             prev_space = false;

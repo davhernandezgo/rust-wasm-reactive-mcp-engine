@@ -56,14 +56,32 @@ impl CapabilityPolicy {
     }
 }
 
+/// Returns true when the string contains zero-width or bidirectional override formatting chars.
+pub fn contains_invisible_unicode(input: &str) -> bool {
+    input.chars().any(|ch| {
+        matches!(
+            ch,
+            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
+        )
+    })
+}
+
 /// Sanitizes MCP resource URIs against path traversal, encoded bypasses, control bytes, and SSRF schemes.
 pub fn sanitize_resource_uri(uri: &str) -> Result<String, String> {
     let trimmed = uri.trim();
     if trimmed.is_empty() || trimmed.len() > MAX_URI_LENGTH {
         return Err("Resource URI must be between 1 and 256 characters".to_string());
     }
-    if trimmed.chars().any(char::is_control) || trimmed.contains("..") || trimmed.contains('\\') {
-        return Err("Path traversal or illegal control character detected in URI".to_string());
+    if trimmed.chars().any(char::is_control)
+        || contains_invisible_unicode(trimmed)
+        || trimmed.contains("..")
+        || trimmed.contains('\\')
+        || trimmed.contains('@')
+    {
+        return Err(
+            "Path traversal, userinfo spoofing, or illegal control character detected in URI"
+                .to_string(),
+        );
     }
 
     let lower = trimmed.to_ascii_lowercase();

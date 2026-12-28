@@ -44,8 +44,16 @@ export function sanitizeMcpResourceUri(rawUri: string): string {
   if (trimmed.length === 0 || trimmed.length > MAX_URI_LENGTH) {
     throw new McpDomainError(-32005, 'Resource URI must be between 1 and 256 characters');
   }
-  if (/[\u0000-\u001f\u007f]/.test(trimmed) || trimmed.includes('..') || trimmed.includes('\\')) {
-    throw new McpDomainError(-32005, 'Path traversal or illegal escape detected in resource URI');
+  if (
+    /[\u0000-\u001f\u007f\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/.test(trimmed) ||
+    trimmed.includes('..') ||
+    trimmed.includes('\\') ||
+    trimmed.includes('@')
+  ) {
+    throw new McpDomainError(
+      -32005,
+      'Path traversal, userinfo spoofing, or illegal control char detected in resource URI'
+    );
   }
 
   const lower = trimmed.toLowerCase();
