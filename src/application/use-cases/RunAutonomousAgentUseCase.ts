@@ -197,10 +197,21 @@ export class RunAutonomousAgentUseCase {
   }
 }
 
-const MATH_FUNCTIONS = new Set(['sqrt', 'abs', 'round', 'min', 'max', 'pi', 'e']);
+const MATH_FUNCTIONS = new Set([
+  'sqrt',
+  'abs',
+  'round',
+  'floor',
+  'ceil',
+  'min',
+  'max',
+  'clamp',
+  'pi',
+  'e',
+]);
 
 function extractMathExpression(goal: string): string | null {
-  const startRegex = /\b(?:sqrt|abs|round|min|max|pi|e)\b\s*\(?|\(|[0-9]/gi;
+  const startRegex = /\b(?:sqrt|abs|round|floor|ceil|min|max|clamp|pi|e)\b\s*\(?|\(|[0-9]/gi;
   let match: RegExpExecArray | null;
 
   while ((match = startRegex.exec(goal)) !== null) {
@@ -218,6 +229,16 @@ function extractMathExpression(goal: string): string | null {
       }
       if ((ch >= '0' && ch <= '9') || ch === '.') {
         while (i < goal.length && /[0-9.]/.test(goal[i] ?? '')) i += 1;
+        // Include optional scientific notation exponent (e.g. 1e2, 2.5e-3)
+        if (i < goal.length && (goal[i] === 'e' || goal[i] === 'E')) {
+          let j = i + 1;
+          if (goal[j] === '+' || goal[j] === '-') j += 1;
+          const digitStart = j;
+          while (j < goal.length && /[0-9]/.test(goal[j] ?? '')) j += 1;
+          if (j > digitStart) {
+            i = j;
+          }
+        }
         lastValidEnd = i;
         continue;
       }
@@ -252,7 +273,11 @@ function extractMathExpression(goal: string): string | null {
 
     if (depth === 0 && lastValidEnd > match.index) {
       const candidate = goal.slice(match.index, lastValidEnd).trim();
-      if (/[0-9]/.test(candidate) && (/[+\-*/%^]/.test(candidate) || /(?:sqrt|abs|round|min|max)\(/i.test(candidate))) {
+      if (
+        /[0-9]/.test(candidate) &&
+        (/[+\-*/%^]/.test(candidate) ||
+          /(?:sqrt|abs|round|floor|ceil|min|max|clamp)\(/i.test(candidate))
+      ) {
         return candidate;
       }
     }

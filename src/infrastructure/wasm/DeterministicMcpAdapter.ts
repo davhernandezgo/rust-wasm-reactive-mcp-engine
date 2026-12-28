@@ -512,6 +512,11 @@ export class DeterministicMcpAdapter implements IMcpEnginePort {
           'exfiltrate',
           'rm -rf',
           '<script',
+          '-----begin ',
+          'ghp_',
+          'akia',
+          'sk-proj-',
+          'bearer ',
         ];
         const flaggedMarkers = markers.filter((m) => canonical.includes(m));
         const riskLevel =

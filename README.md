@@ -5,7 +5,7 @@
 [![SolidJS](https://img.shields.io/badge/SolidJS-1.9_Fine--Grained_Signals-2C4F7C?style=for-the-badge&logo=solid&logoColor=white)](https://www.solidjs.com/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7+_(Strict)-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![MCP Protocol](https://img.shields.io/badge/MCP-2025--03--26_JSON--RPC_2.0-06B6D4?style=for-the-badge)](https://modelcontextprotocol.io/)
-[![Tests](https://img.shields.io/badge/Tests-21_Passing_(7_Rust_+_14_Vitest)-2ea44f?style=for-the-badge&logo=vitest&logoColor=white)](https://vitest.dev/)
+[![Tests](https://img.shields.io/badge/Tests-26_Passing_(9_Rust_+_17_Vitest)-2ea44f?style=for-the-badge&logo=vitest&logoColor=white)](https://vitest.dev/)
 [![CI Pipeline](https://github.com/davhernandezgo/rust-wasm-reactive-mcp-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/davhernandezgo/rust-wasm-reactive-mcp-engine/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 

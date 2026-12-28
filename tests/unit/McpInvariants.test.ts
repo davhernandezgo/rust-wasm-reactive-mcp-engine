@@ -32,6 +32,10 @@ describe('McpInvariants', () => {
       McpDomainError
     );
     expect(() => sanitizeMcpResourceUri('javascript:alert(1)')).toThrow(McpDomainError);
+    expect(() => sanitizeMcpResourceUri('mcp://trusted@evil.local/kv-snapshot')).toThrow(
+      McpDomainError
+    );
+    expect(() => sanitizeMcpResourceUri('mcp://workspace/kv\u200Bsnapshot')).toThrow(McpDomainError);
   });
 
   it('rejects payloads exceeding 64 KiB sandbox ceiling', () => {
