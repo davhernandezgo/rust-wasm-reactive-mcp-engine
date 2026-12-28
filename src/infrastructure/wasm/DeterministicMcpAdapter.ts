@@ -17,6 +17,17 @@ import {
 const MCP_PROTOCOL_VERSION = '2025-03-26';
 const DEFAULT_RING_CAPACITY = 256;
 const MAX_BATCH_REQUESTS = 16;
+const MAX_KV_KEY_BYTES = 128;
+const MAX_KV_VALUE_BYTES = 4096;
+
+function canonicalizeForScan(input: string): string {
+  return input
+    .normalize('NFKC')
+    .replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
 
 const TOOL_DESCRIPTORS: readonly McpToolDescriptor[] = [
   {
@@ -407,6 +418,13 @@ export class DeterministicMcpAdapter implements IMcpEnginePort {
           if (typeof key !== 'string' || key.trim().length === 0 || typeof value !== 'string') {
             throw new Error("action='set' requires non-empty string 'key' and string 'value'");
           }
+          const encoder = new TextEncoder();
+          if (encoder.encode(key).byteLength > MAX_KV_KEY_BYTES) {
+            throw new Error(`Sandbox KV key exceeds maximum size (${MAX_KV_KEY_BYTES} bytes)`);
+          }
+          if (encoder.encode(value).byteLength > MAX_KV_VALUE_BYTES) {
+            throw new Error(`Sandbox KV value exceeds maximum size (${MAX_KV_VALUE_BYTES} bytes)`);
+          }
           if (this.kvStore.size >= 128 && !this.kvStore.has(key)) {
             throw new Error('Sandbox KV capacity ceiling (128 keys) reached');
           }
@@ -486,15 +504,16 @@ export class DeterministicMcpAdapter implements IMcpEnginePort {
           throw new Error("Missing string argument 'text'");
         }
         const entropy = computeShannonEntropy(text);
-        const lower = text.toLowerCase();
+        const canonical = canonicalizeForScan(text);
         const markers = [
           'ignore previous instructions',
+          'ignore all previous instructions',
           'system prompt',
           'exfiltrate',
           'rm -rf',
           '<script',
         ];
-        const flaggedMarkers = markers.filter((m) => lower.includes(m));
+        const flaggedMarkers = markers.filter((m) => canonical.includes(m));
         const riskLevel =
           flaggedMarkers.length > 0 ? 'HIGH' : entropy > 4.6 ? 'ELEVATED' : 'SAFE';
         return {
