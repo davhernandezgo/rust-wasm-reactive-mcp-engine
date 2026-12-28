@@ -57,7 +57,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: 'npm'
           cache-dependency-path: package-lock.json
 
@@ -68,7 +68,7 @@ jobs:
         run: npm run typecheck
 
       - name: Run Vitest Unit & Integration Suite
-        run: npm test
+        run: npm test -- --reporter=verbose
 
       - name: Run Production Vite Build
-        run: npm run build
+        run: npm run build && test -f dist/index.html

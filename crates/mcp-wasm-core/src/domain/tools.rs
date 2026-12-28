@@ -5,6 +5,8 @@ use serde_json::{json, Map, Value};
 use super::protocol::{ToolCallResult, ToolContentItem, ToolDescriptor};
 
 const MAX_EXPR_DEPTH: usize = 32;
+const MAX_KV_KEY_BYTES: usize = 128;
+const MAX_KV_VALUE_BYTES: usize = 4096;
 
 /// In-browser sandboxed tool runtime owned by the WASM engine.
 #[derive(Debug, Default)]
@@ -126,6 +128,16 @@ impl ToolSandbox {
                     .get("value")
                     .and_then(Value::as_str)
                     .ok_or_else(|| "Missing string 'value' for action=set".to_string())?;
+                if key.len() > MAX_KV_KEY_BYTES {
+                    return Err(format!(
+                        "Sandbox KV key exceeds maximum size ({MAX_KV_KEY_BYTES} bytes)"
+                    ));
+                }
+                if val.len() > MAX_KV_VALUE_BYTES {
+                    return Err(format!(
+                        "Sandbox KV value exceeds maximum size ({MAX_KV_VALUE_BYTES} bytes)"
+                    ));
+                }
                 if self.kv_store.len() >= 128 && !self.kv_store.contains_key(key) {
                     return Err("Sandbox KV capacity ceiling (128 keys) reached".to_string());
                 }
@@ -183,9 +195,10 @@ impl ToolSandbox {
             .ok_or_else(|| "Missing string argument 'text'".to_string())?;
 
         let entropy = shannon_entropy(text);
-        let lower = text.to_ascii_lowercase();
+        let canonical = canonicalize_for_scan(text);
         let injection_markers = [
             "ignore previous instructions",
+            "ignore all previous instructions",
             "system prompt",
             "exfiltrate",
             "rm -rf",
@@ -193,7 +206,7 @@ impl ToolSandbox {
         ];
         let flagged: Vec<&str> = injection_markers
             .into_iter()
-            .filter(|marker| lower.contains(marker))
+            .filter(|marker| canonical.contains(marker))
             .collect();
 
         let risk = if !flagged.is_empty() {
@@ -210,6 +223,35 @@ impl ToolSandbox {
             "flaggedMarkers": flagged
         })))
     }
+}
+
+pub fn canonicalize_for_scan(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut prev_space = false;
+    for ch in input.chars() {
+        if matches!(
+            ch,
+            '\u{00AD}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{FEFF}'
+        ) {
+            continue;
+        }
+        if ch.is_whitespace() {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+            prev_space = false;
+        }
+    }
+    out.trim().to_string()
 }
 
 pub fn shannon_entropy(input: &str) -> f64 {
